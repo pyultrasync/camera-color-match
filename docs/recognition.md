@@ -1,9 +1,24 @@
 # Does it help to recognise a person in another camera?
 
-Not in this test. With patches placed by a rule, correcting the pictures with this tool made one recognition model
-clearly worse. Do not use the tool before that model.
+Not in this test. With patches placed by a rule, the patches agree so poorly that the tool leaves most of these cameras
+uncorrected, so it does no harm. Correcting them all the same made one recognition model clearly worse.
 
-## Real cameras
+## With the agreement check
+
+The tool makes no match when the agreement of the patches is under 0.60, or under 0.70 with fewer than 20 patches. This
+is the score of the model described below, in the first of five random draws:
+
+| Pictures | Left uncorrected | Score as they are | Score with the tool |
+|---|---|---|---|
+| Real cameras, 40 patches | 29 of 30 | 32.3% | 32.3% |
+| Real cameras, 10 patches | 28 of 30 | 32.3% | 32.2% |
+| Rendered scenes, 40 patches | 24 of 36 | 89.8% | 89.8% |
+
+Each camera counts twice, once for each half of the people.
+
+## When every camera is corrected
+
+These numbers belong to the tool as tested on 30 December 2026, without the agreement check.
 
 The pictures come from 16 cameras of one site. For 117 people, the model looked for the same person, in the same outfit,
 in the other cameras. The score is mean average precision: higher means the right person comes earlier in the list.
@@ -39,8 +54,8 @@ sites.
 ## How it was done
 
 Every camera was matched straight to one reference camera. The patches came from one half of the people and the score
-from the other half, then the halves were swapped. This was repeated with five random draws. The scores in the table
-were recalculated with separate code.
+from the other half, then the halves were swapped. This was repeated with five random draws. The scores of the
+cameras that were all corrected were recalculated with separate code.
 
 The model is `person-reidentification-retail-0288` from Open Model Zoo. The real pictures are from
 [MEVID](https://github.com/Kitware/MEVID), derived from [MEVA](https://mevadata.org), [CC BY

@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from invented import REFERENCE, colours, new_camera, see, see_patches
 
-from camera_color_match.fit import LEVELS, apply, fit, load, save
+from camera_color_match.fit import LEVELS, apply, cut_off, fit, load, save
 
 
 def error(seen, wanted, fitted=None):
@@ -41,7 +41,7 @@ def test_40_patches_with_4_wrong_pairs_more_than_halve_the_error_on_other_colour
         before.append(error(now, wanted))
         after.append(error(now, wanted, fit(seen, given)))
     assert np.mean(before) == pytest.approx(17.1, abs=0.1)
-    assert np.mean(after) == pytest.approx(4.8, abs=0.1)
+    assert np.mean(after) == pytest.approx(4.7, abs=0.1)
 
 
 def read_chart(photo):
@@ -60,9 +60,9 @@ def read_chart(photo):
 @pytest.mark.parametrize(
     ("photo", "stated_before", "stated_after", "shown"),
     [
-        ("same light", 16.2, 7.7, 7.2),
-        ("daylight, one stop darker", 37.9, 8.9, 8.5),
-        ("one stop brighter", 42.1, 12.2, 8.0),
+        ("same light", 16.2, 7.7, 7.1),
+        ("daylight, one stop darker", 37.9, 8.8, 8.5),
+        ("one stop brighter", 42.1, 12.2, 8.4),
     ],
 )
 def test_on_photo_cameras_40_patches_bring_the_other_100_closer(photo, stated_before, stated_after, shown):
@@ -141,13 +141,131 @@ def test_the_better_method_is_picked_for_each_channel():
 
 def test_outside_the_samples_an_isotonic_table_runs_parallel_to_the_line():
     camera = greys(np.linspace(100, 150, 20))
-    reference = np.where(camera < 125, 100.0, 140.0) + (camera - 125) / 10
+    reference = np.where(camera < 125, 110.0, 140.0) + (camera - 125) / 2
     fitted = fit(camera, reference)
     assert fitted["methods"] == ["isotonic"] * 3
-    slope = np.polyfit(camera[:, 0], reference[:, 0], 1)[0]
+    slope = reference.std() / camera.std()
     table = fitted["tables"][0]
     assert table[160] - table[150] == pytest.approx(10 * slope, abs=1)
     assert table[100] - table[90] == pytest.approx(10 * slope, abs=1)
+
+
+def disagreeing(rng, amount):
+    """40 patches whose light and tint differ from one camera to the other, as on people seen from two sides."""
+    camera, things = new_camera(rng), 0.6 * colours(rng, 40)
+    seen, given = (
+        see(one, things * rng.lognormal(0, amount, (40, 1)) * rng.lognormal(0, amount / 2, (40, 3)))
+        for one in (camera, REFERENCE)
+    )
+    return seen, given
+
+
+def test_patches_that_agree_partly_give_a_line_with_the_contrast_of_the_reference_and_a_warning():
+    rng = np.random.default_rng(1)
+    partly = 0
+    for _ in range(50):
+        seen, given = disagreeing(rng, 0.3)
+        fitted = fit(seen, given)
+        if not 0.6 <= fitted["agreement"] < 0.9:
+            continue
+        partly += 1
+        assert fitted["methods"] == ["gain and offset"] * 3
+        assert f"agree only partly ({fitted['agreement']:.2f}; good is 0.90" in fitted["warning"]
+        if not fitted["dropped"]:
+            for i, table in enumerate(fitted["tables"]):
+                kept = ~cut_off(seen[:, i]) & ~cut_off(given[:, i])
+                corrected = np.interp(seen[kept, i], LEVELS, table)
+                assert corrected.std() == pytest.approx(given[kept, i].std(), rel=0.1)
+    assert partly > 25
+
+
+def test_patches_that_do_not_agree_change_nothing_and_give_a_warning():
+    rng = np.random.default_rng(1)
+    fitted = fit(rng.uniform(20, 230, (40, 3)), rng.uniform(20, 230, (40, 3)))
+    assert fitted["agreement"] < 0.6
+    assert fitted["methods"] == ["unchanged"] * 3
+    assert fitted["tables"] == [LEVELS.tolist()] * 3
+    assert f"do not agree ({fitted['agreement']:.2f}; good is 0.90" in fitted["warning"]
+
+
+def agreeing(count, agreement):
+    """Patches with exactly this agreement in every channel."""
+    x = np.linspace(-1, 1, count)
+    noise = np.random.default_rng(1).normal(size=count)
+    noise -= noise.mean() + x * (noise @ x) / (x @ x)
+    y = agreement * x / x.std() + (1 - agreement**2) ** 0.5 * noise / noise.std()
+    return greys(120 + 60 * x), greys(120 + 30 * y)
+
+
+@pytest.mark.parametrize(
+    ("count", "agreement", "method", "more"),
+    [
+        (19, 0.65, "unchanged", True),
+        (20, 0.65, "gain and offset", False),
+        (19, 0.75, "gain and offset", False),
+        (19, 0.55, "unchanged", False),
+        (20, 0.55, "unchanged", False),
+    ],
+)
+def test_fewer_than_20_patches_have_to_agree_better(count, agreement, method, more):
+    fitted = fit(*agreeing(count, agreement))
+    assert (fitted["patches"], fitted["methods"]) == (count, [method] * 3)
+    assert ("0.60 is enough from 20, without dropped or cut-off ones." in fitted["warning"]) == more
+
+
+def test_only_patches_that_are_not_cut_off_in_the_judged_channel_count():
+    camera, reference = agreeing(20, 0.65)
+    camera, reference = np.vstack([camera, [100] * 3]), np.vstack([reference, [100] * 3])
+    camera[:3, 2] = 255
+    camera[:, :2], reference[:, :2] = (
+        greys(np.linspace(20, 200, 21))[:, :2],
+        greys(np.linspace(20, 200, 21))[:, :2],
+    )
+    fitted = fit(camera, reference)
+    assert fitted["patches"] == 21
+    assert 0.6 <= fitted["agreement"] < 0.7
+    assert fitted["methods"] == ["unchanged"] * 3
+
+
+def test_one_channel_that_does_not_agree_is_enough_to_change_nothing():
+    camera = greys(np.linspace(20, 220, 12))
+    reference = camera + 10
+    reference[:, 1] = np.roll(reference[:, 1], 6)
+    fitted = fit(camera, reference)
+    assert fitted["dropped"] == []
+    assert fitted["methods"] == ["unchanged"] * 3
+
+
+def test_wrong_pairs_do_not_count_in_the_agreement():
+    camera = greys(np.linspace(20, 220, 20))
+    reference = camera + 10
+    reference[[1, 18]] = reference[[18, 1]]
+    fitted = fit(camera, reference)
+    assert fitted["dropped"] == [1, 18]
+    assert fitted["agreement"] >= 0.99
+    assert fitted["warning"] is None
+
+
+def test_with_fewer_than_five_patches_nothing_is_judged():
+    camera = greys([20, 60, 140, 200])
+    fitted = fit(camera, 220 - camera)
+    assert (fitted["agreement"], fitted["warning"]) == (None, None)
+    assert fitted["tables"][0][100] - fitted["tables"][0][90] == 10  # an offset
+
+
+@pytest.mark.parametrize("constant", ["both", "camera", "reference"])
+def test_a_channel_that_does_not_vary_gets_an_offset_and_the_others_are_judged(constant):
+    camera = greys(np.linspace(20, 220, 12))
+    reference = 0.8 * camera + 20
+    around = np.linspace(-0.4, 0.4, 12)  # less than a level apart
+    camera[:, 0] = 100 + (around if constant != "reference" else np.linspace(-20, 20, 12))
+    reference[:, 0] = 120 + (around if constant != "camera" else np.linspace(-20, 20, 12))
+    fitted = fit(camera, reference)
+    assert fitted["methods"][0] == "gain and offset"
+    assert fitted["agreement"] >= 0.99
+    assert fitted["warning"] is None
+    assert fitted["tables"][0] == np.minimum(LEVELS + 20, 255).tolist()
+    assert fitted["tables"][1] == np.round(0.8 * LEVELS + 20).tolist()
 
 
 @pytest.mark.parametrize("count", [1, 2, 4, 5, 12])
@@ -187,6 +305,7 @@ def test_four_patches_give_gain_and_offset():
 def test_samples_that_are_all_alike_give_an_offset(count):
     fitted = fit(np.full((count, 3), 100), np.full((count, 3), 120))
     assert fitted["tables"] == [np.minimum(LEVELS + 20, 255).tolist()] * 3
+    assert (fitted["agreement"], fitted["warning"]) == (None, None)
 
 
 def test_the_saved_file_works_with_opencv_alone(tmp_path):

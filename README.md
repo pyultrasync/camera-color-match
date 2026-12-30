@@ -16,16 +16,16 @@ You need [uv](https://docs.astral.sh/uv/).
     cd camera-color-match
     uv run colour demo
 
-A page opens in your browser with drawn people who walk past an entrance, a hall and a till. The hall is already matched
-to the entrance. Press **till** and finish it:
+A page opens with drawn people at an entrance, a hall and a till. The hall is already matched to the entrance.
+Press **till** and finish it:
 
-1. Pair 4 is yellow: the two jackets do not fit the other pairs. Press **4**, then **Different**.
+1. Pair 4 is yellow: it does not fit the other pairs. Press **4**, then **Different**.
 2. Four pairs have no answer yet. Press **Same**, **Different** or **Unsure**. On a same pair, drag a rectangle over the
    jacket in both pictures.
-3. Watch the corrected picture, the curves and the error change after every patch.
+3. Watch the picture, the curves and the error change after every patch.
 4. Press **Save**. The till now has the colours of the entrance.
 
-Your work is kept in the folder `colour-demo`.
+Your work stays in `colour-demo`.
 
 ## Use your own pictures
 
@@ -52,12 +52,11 @@ Pick pairs on the page, or let your own embeddings propose them. This writes the
     with open("shop/pairs.csv", "a") as file:
         file.writelines(lines)
 
-You still confirm every pair. Your answers go to files such as `shop/entrance_hall_pairs.csv`. Nothing leaves your
-computer.
+You still confirm every pair. Answers go to `shop/entrance_hall_pairs.csv`. Nothing leaves your computer.
 
 ## Use the result
 
-Saving writes `shop/till_colour.json`. Your own code needs only OpenCV to use it:
+Saving writes `shop/till_colour.json`. It needs only OpenCV:
 
     import json, cv2, numpy as np
 
@@ -65,46 +64,51 @@ Saving writes `shop/till_colour.json`. Your own code needs only OpenCV to use it
     lookup = tables.T.reshape(256, 1, 3)
     matched = cv2.LUT(frame, lookup)
 
-The last line is all that runs on each frame of a live video.
-
 ## The cameras are a tree
 
 Choose one camera as the reference, usually the entrance. Every other camera is matched to a parent: the reference, or a
-camera that is already matched. The order is yours, for example the way people walk through the shop:
+camera that is already matched. The order is yours:
 
     entrance (reference)
     └── hall
         └── till
 
-A camera is matched to the corrected colours of its parent, so every file leads straight to the reference. A matched
-camera stays as it is until you press **Match again**. Every matched camera below it then changes too.
+A camera is matched to the corrected colours of its parent, so its file leads to the reference. Below a camera that
+[keeps its own colours](#when-the-patches-agree-poorly) it leads only to that camera. A matched camera stays as it is
+until you press **Match again**. Matched cameras below it then change too.
 
-The same works without the page, from the answers files:
+The same works without the page:
 
     uv run colour fit shop         # fits new cameras, keeps matched ones and says if their patches changed
     uv run colour fit shop hall    # matches the hall again, and every matched camera below it
 
 ## How accurate it is
 
-A flat chart of 140 colours was photographed by 11 compact photo cameras. The table shows how far a colour of one camera
-is from the same colour of another, in levels of 255. The match uses 40 patches, and the other 100 are measured.
+A flat chart of 140 colours was photographed by 11 compact photo cameras. The table shows how far apart two cameras
+show the same colour, in levels of 255. 40 patches are matched, 100 measured.
 
 | The camera, compared with the reference | Before | After |
 |---|---|---|
 | Same lamp, same exposure | 16.2 | 7.7 |
-| Daylight lamp, one stop darker | 37.9 | 8.9 |
+| Daylight lamp, one stop darker | 37.9 | 8.8 |
 | Same lamp, one stop brighter | 42.1 | 12.2 |
 
-With the same lamp and exposure, two and three steps from the reference give about 8.3 and 8.6. The brighter camera has
-already cut some colours to white, and no table brings them back. The error on the page does not count them.
+With the same lamp and exposure, two and three steps give about 8.3 and 8.7. The brighter camera has
+cut some colours to white; no table brings them back, and the page's error leaves them out.
+
+## When the patches agree poorly
+
+The page and `colour fit` show how well the patches agree; 1 is perfect. From 0.90 a match may follow a curve. Below
+that it only evens out brightness and contrast. Under 0.60, or 0.70 with fewer than 20 patches (dropped
+and cut-off ones not counted), the camera keeps its own colours. Both give a warning.
 
 ## Limits
 
 - Colour accuracy is not measured on fixed cameras or on clothes.
-- Do not use it before the person recognition model [we tested](docs/recognition.md): with patches placed by a rule, its
-  score fell from 32.0% to 16.6%.
-- Aim for 40 patches, from dark to bright. Outside that range the result is a guess.
-- Each channel is corrected alone, so colours that one camera mixes between channels stay partly different.
+- It did not help the person recognition model [we tested](docs/recognition.md). With patches placed by a rule it leaves
+  most of these cameras uncorrected, so it does no harm.
+- Aim for 40 patches, from dark to bright.
+- Each channel is corrected alone, so colours mixed between channels stay partly different.
 - When the light or a camera setting changes, match again.
 
 ## Development

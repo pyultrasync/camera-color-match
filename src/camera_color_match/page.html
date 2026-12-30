@@ -63,6 +63,8 @@
   .node { display: inline-block; padding: 4px 10px; border: 1px dashed #b9bfca; border-radius: 6px; background: #fff; }
   .node.reference { border: 1px solid var(--accent); background: #fdebdf; }
   .node.frozen { border-style: solid; background: #d9ecdc; }
+  .node.warned { background: var(--far); }
+  #advice:not(:empty) { padding: 8px 12px; background: var(--far); }
   .node[aria-current=true] { outline: 2px solid var(--ink); }
   #following button { width: auto; padding: 3px 12px; }
   @media (max-width: 760px) {
@@ -140,6 +142,8 @@
   <div>
     <div><h2 id="count"></h2><progress id="progress" max="40" value="0" aria-labelledby="count"></progress>
       <p id="more" class="soft"></p></div>
+    <p id="agreement"></p>
+    <p id="advice"></p>
     <p id="error"></p>
     <p id="cut" class="soft" hidden>Colours the camera cut to white or black are not counted, so the real difference can be
       larger.</p>
@@ -149,12 +153,12 @@
       <div class="preview three">
         <figure style="margin:0"><canvas id="before" role="img" aria-label="Camera before"></canvas>
           <figcaption class="soft" id="before-name"></figcaption></figure>
-        <figure style="margin:0"><canvas id="after" role="img" aria-label="Camera after"></canvas>
+        <figure id="corrected" style="margin:0"><canvas id="after" role="img" aria-label="Camera after"></canvas>
           <figcaption class="soft" id="after-name"></figcaption></figure>
         <figure style="margin:0"><canvas id="wanted" role="img" aria-label="Reference"></canvas>
           <figcaption class="soft" id="wanted-name"></figcaption></figure>
       </div>
-      <h2 style="margin-top:14px">How each colour is changed</h2>
+      <h2 id="curves-title" style="margin-top:14px">How each colour is changed</h2>
       <p class="soft" id="axes"></p>
       <div class="three curve" id="curves"></div>
     </div>
@@ -208,6 +212,7 @@ const parentOf = name => state.cameras[name]?.parent ?? null;
 const wayUp = name => name === null ? [] : [name, ...wayUp(parentOf(name))];
 const stepsOf = name => wayUp(name).length - 1;
 const childrenOf = name => Object.keys(state.cameras).filter(one => parentOf(one) === name);
+const isUnchanged = name => Boolean(state.cameras[name]?.unchanged);
 const isBelow = (name, top) => name !== top && wayUp(name).includes(top);
 
 function openCamera(name, wanted = null) {
@@ -281,6 +286,7 @@ function answerPair(answer) {
   changed();
 }
 
+const notMatched = () => report.methods?.includes("unchanged");
 const isFar = pair => (report.dropped || []).some(names => names.join() === pair.pictures.join());
 
 function nextStep() {
@@ -302,6 +308,7 @@ function nextStep() {
 }
 
 function moreText(count) {
+  if (count >= ENOUGH && report.warning) return "";  // the warning asks for more
   if (count >= ENOUGH) return "That is enough. More patches change little.";
   const more = `About ${ENOUGH - count} more are worth adding, from dark to bright.`;
   if (!report.sampled_range) return more;
@@ -340,11 +347,16 @@ function show() {
   byId("more").textContent = locked ? "" : moreText(count);
   byId("cut").hidden = !report.cut || report.left_out_error === null;
   const steps = stepsOf(parent) + 1;
-  byId("steps").textContent = steps > 1 ? `This covers only the step from ${camera} to ${parent}. ` +
-    `${camera} is ${steps} steps from the reference, and the saved file leads all the way there.` : "";
+  const gap = wayUp(parent).find(isUnchanged);
+  byId("steps").textContent = steps > 1 && !notMatched() ? `This covers only the step from ${camera} to ${parent}. ` +
+    `${camera} is ${steps} steps from the reference, ` + (gap ? `but ${gap} keeps its own colours, so the saved file ` +
+    `leads only as far as ${gap}.` : "and the saved file leads all the way there.") : "";
+  byId("agreement").textContent = report.agreement == null ? "" : `Agreement: ${report.agreement.toFixed(2)}`;
+  byId("advice").textContent = report.warning ?? "";
   byId("error").textContent = report.tables
     ? report.left_out_error === null
       ? "The error shows from the second patch."
+      : notMatched() ? `Without a match, a patch is typically ${report.left_out_error} of 255 levels from the ${parent} colour.`
       : `Left-out error: ${report.left_out_error} of 255 levels. That is how far a patch typically lands from ` +
         `the ${parent} colour when it is left out of the fit.`
     : count ? report.problem || "" : "Mark a patch to see the camera corrected.";
@@ -460,12 +472,16 @@ function drawCorrected(id, picture, tables) {
 
 function showResult() {
   place(byId("before"), shown[1]);
-  drawCorrected("after", shown[1], report.tables);
+  byId("corrected").hidden = notMatched();
+  if (!notMatched()) drawCorrected("after", shown[1], report.tables);
   drawCorrected("wanted", shown[0], report.parent_tables);
-  byId("before-name").textContent = `${camera} before`;
+  byId("before-name").textContent = notMatched() ? `${camera}, not corrected` : `${camera} before`;
   byId("after-name").textContent = `${camera} after`;
-  byId("wanted-name").textContent = report.parent_tables ? `${parent}, corrected` : `${parent}, the reference`;
-  byId("axes").textContent = `Across: the level in ${camera}. Up: the level it gets. Dots are your patches. ` +
+  byId("wanted-name").textContent = isUnchanged(parent) ? `${parent}, in its own colours`
+    : report.parent_tables ? `${parent}, corrected` : `${parent}, the reference`;
+  byId("curves-title").textContent = notMatched() ? "No colour is changed" : "How each colour is changed";
+  byId("axes").textContent = notMatched() ? `Across: the level in ${camera}. Up: the level in ${parent}. ` +
+    "Dots are your patches. When they agree, they lie close to one rising line." : `Across: the level in ${camera}. Up: the level it gets. Dots are your patches. ` +
     "Outside the shaded range there are no patches, so the curve is a guess.";
   byId("curves").replaceChildren(...report.channels.map(drawCurve));
 }
@@ -546,7 +562,7 @@ function showSetup() {
   }
   const below = names.filter(name => isBelow(name, camera) && state.cameras[name].frozen).join(", ");
   const old = state.cameras[camera].changed ? " There are answers that are not saved into it. Match again to use them." : "";
-  byId("frozen-note").textContent = `${camera} is matched and frozen.${old}`;
+  byId("frozen-note").textContent = outcome(camera) + old;
   byId("again").disabled = unlocked;
   byId("below").textContent = below ? `This also changes: ${below}.` : "No other camera changes.";
   const left = names.filter(name => !parentOf(name) && name !== reference && !isBelow(camera, name));
@@ -559,15 +575,19 @@ function showSetup() {
   }));
 }
 
+const outcome = name => isUnchanged(name) ? `No match was made: ${name} keeps its own colours.`
+  : `${name} is matched and frozen.`;
+
 function branch(names, reference) {
   const list = document.createElement("ul");
   list.append(...names.map(name => {
     const item = document.createElement("li"), node = document.createElement(name === reference ? "span" : "button");
-    const {frozen} = state.cameras[name] ?? {}, steps = stepsOf(name), below = childrenOf(name);
-    const words = name === reference ? "reference" : frozen ? "matched and frozen" :
+    const {frozen, warned, unchanged} = state.cameras[name] ?? {}, steps = stepsOf(name), below = childrenOf(name);
+    const words = name === reference ? "reference" : unchanged ? "no match made" : frozen ? "matched and frozen" :
       below.length && !steps ? "another reference" : "not matched yet";
-    node.textContent = `${name}: ${words}${steps ? `, ${steps} ${steps === 1 ? "step" : "steps"}` : ""}`;
-    node.className = `node ${name === reference ? "reference" : frozen ? "frozen" : ""}`;
+    node.textContent = `${name}: ${words}${steps ? `, ${steps} ${steps === 1 ? "step" : "steps"}` : ""}` +
+      (warned && !unchanged ? ", patches agree only partly" : "");
+    node.className = `node ${name === reference ? "reference" : warned ? "frozen warned" : frozen ? "frozen" : ""}`;
     if (name !== reference) {
       node.disabled = !reference;
       node.setAttribute("aria-current", name === camera);
@@ -595,7 +615,7 @@ byId("save").onclick = () => {
     }
     show();
     const others = answer.matched.filter(name => name !== now.camera).join(", ");
-    say(`Saved ${now.camera}_colour.json. ${now.camera} is matched and frozen.` + (others ? ` Also matched again: ${others}.` : ""));
+    say(`Saved ${now.camera}_colour.json. ${outcome(now.camera)}` + (others ? ` Also matched again: ${others}.` : ""));
     scrollTo(0, 0);
   });
 };

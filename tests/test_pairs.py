@@ -1,3 +1,4 @@
+import json
 import sys
 
 import numpy as np
@@ -119,6 +120,32 @@ def test_a_child_of_a_child_comes_close_to_the_reference(tmp_path):
     now, wanted = np.round(see(till, others)).astype(np.uint8), see(REFERENCE, others)
     after = np.abs(apply(now[None], load(tmp_path / "till_colour.json"))[0] - wanted).mean()
     assert after < np.abs(now - wanted).mean() / 2
+
+
+def test_a_child_of_a_camera_without_a_match_is_matched_to_its_own_colours(shop, colour):
+    match(shop, "entrance", "hall", [LEVELS[[3, 6, 1, 4, 7, 0, 5, 2]], LEVELS])
+    printed = colour()
+    hall, till = load(shop / "hall_colour.json"), load(shop / "till_colour.json")
+    assert hall["methods"] == ["unchanged"] * 3
+    assert till["tables"][0][100] == 110
+    assert "hall: no match made, to entrance, 8 patches" in printed
+    assert f"  agreement {hall['agreement']:.2f}\n  {hall['warning']}\n" in printed
+    assert "till: matched, to hall, 8 patches" in printed
+    assert "hall: kept" in colour()
+
+
+def test_a_file_saved_without_an_agreement_stays_and_its_children_are_matched(shop, colour):
+    match_cameras(shop)
+    path = shop / "hall_colour.json"
+    older = load(path)
+    del older["agreement"], older["warning"]
+    older["tables"] = [[min(level + 25, 255) for level in range(256)]] * 3
+    path.write_text(json.dumps(older) + "\n")
+    (shop / "till_colour.json").unlink()
+    before = path.read_bytes()
+    assert "hall: kept" in colour()
+    assert path.read_bytes() == before
+    assert load(shop / "till_colour.json")["tables"][0][100] == 135
 
 
 def test_a_channel_cut_off_in_the_parent_is_not_used(shop):

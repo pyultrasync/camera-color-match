@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from camera_color_match.demo import make_demo
-from camera_color_match.fit import cut_off
+from camera_color_match.fit import cut_off, is_unchanged
 from camera_color_match.pairs import (
     camera_of,
     colours_of,
@@ -46,6 +46,7 @@ class Screen:
         matches = read_matches(self.folder, tree)
         cameras = {
             camera_of(picture): {"pictures": [], "parent": None, "frozen": False, "changed": False}
+            | {"warned": False, "unchanged": False}
             for picture in self.pictures
         }
         for picture in self.pictures:
@@ -55,6 +56,9 @@ class Screen:
             frozen = camera in matches
             changed = frozen and patches_changed(matches[camera], answers)
             cameras[camera] |= {"parent": parent, "frozen": frozen, "changed": changed}
+            if frozen:
+                cameras[camera]["warned"] = bool(matches[camera].get("warning"))
+                cameras[camera]["unchanged"] = is_unchanged(matches[camera])
         return {"cameras": cameras, "two_references": two_references(tree)}
 
     def picture(self, name):
@@ -201,10 +205,16 @@ def main():
         if camera in new:
             match = new[camera]
             word = "changed" if camera in before else "matched"
+            if is_unchanged(match):
+                word = "no match made"
             print(
                 f"{camera}: {word}, to {parent}, {match['patches']} patches, "
                 f"left-out error {match['left_out_error']} levels"
             )
+            if match["agreement"] is not None:
+                print(f"  agreement {match['agreement']:.2f}")
+            if match["warning"]:
+                print(f"  {match['warning']}")
             for parent_picture, picture in match["dropped"]:
                 print(f"  dropped as wrong: {parent_picture} and {picture}")
         elif camera in before:
