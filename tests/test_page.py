@@ -12,6 +12,7 @@ import pytest
 from invented import RECTANGLE, REFERENCE, colours, draw_pictures, new_camera, see
 from playwright.sync_api import expect, sync_playwright
 
+from camera_color_match.demo import make_demo
 from camera_color_match.fit import load
 from camera_color_match.pairs import cut_out, match_cameras, read_answers, write_answers
 from camera_color_match.screen import Screen, make_server
@@ -172,12 +173,63 @@ def test_a_wrong_pair_is_shown_in_yellow(shop):
         expect(page.locator("#curves circle[fill='#ffd21f']")).to_have_count(3)
 
 
+def answer_with_doubtful_pairs(shop, amount):
+    """Nine pairs on surfaces whose light and tint differ from one camera to the other."""
+    rng = np.random.default_rng(3)
+    door, things = new_camera(rng), 0.6 * colours(rng, 9) + 0.03
+    seen = things * rng.lognormal(0, amount, (9, 1)) * rng.lognormal(0, amount / 2, (9, 3))
+    draw_pictures(shop, "door", see(door, seen))
+    write_answers(shop, "till", "door", matched("till", "door", 9))
+
+
+def test_a_camera_whose_patches_agree_partly_is_matched_with_a_warning(shop):
+    answer_with_doubtful_pairs(shop, 0.3)
+    with opened(shop) as page:
+        expect(page.locator("#advice")).to_contain_text("The patches agree only partly (0.")
+        expect(page.locator("#agreement")).to_contain_text("Agreement: 0.")
+        expect(page.locator("#after")).to_be_visible()
+        page.locator("#save").click()
+        expect(node(page, "door")).to_have_text("door: matched and frozen, 1 step, patches agree only partly")
+        expect(node(page, "door")).to_have_css("background-color", "rgb(255, 210, 31)")
+
+
+def test_a_camera_whose_patches_do_not_agree_looks_unmatched(shop):
+    answer_with_doubtful_pairs(shop, 1.5)
+    with opened(shop) as page:
+        expect(page.locator("#advice")).to_contain_text("No match was made")
+        expect(page.locator("#before-name")).to_have_text("door, not corrected")
+        expect(page.locator("#after")).to_be_hidden()
+        expect(page.locator("#curves-title")).to_have_text("No colour is changed")
+        expect(page.locator("#error")).to_contain_text("Without a match, a patch is typically")
+        page.locator("#save").click()
+        expect(page.locator("#message")).to_have_text(
+            "Saved door_colour.json. No match was made: door keeps its own colours."
+        )
+        expect(node(page, "door")).to_have_text("door: no match made, 1 step")
+    write_answers(shop, "door", "hall", matched("door", "hall", 5))
+    draw_pictures(shop, "hall", see(REFERENCE, 0.6 * colours(np.random.default_rng(4), 9) + 0.03))
+    with opened(shop, camera="hall", parent="door") as page:
+        expect(page.locator("#wanted-name")).to_have_text("door, in its own colours")
+        expect(page.locator("#steps")).to_contain_text("leads only as far as door.")
+
+
+def test_the_demo_shows_its_agreement_and_no_warning(tmp_path):
+    make_demo(tmp_path / "demo")
+    with opened(tmp_path / "demo", camera="till", parent="hall") as page:
+        expect(page.locator("#agreement")).to_contain_text("Agreement: 0.9")
+        expect(page.locator("#advice")).to_be_hidden()
+        expect(page.locator(".node.frozen")).to_have_count(1)
+        expect(page.locator(".node.warned")).to_have_count(0)
+
+
 @pytest.fixture
 def mall(shop):
     """The door is matched to the till. The hall and the yard show the same things and are not matched yet."""
     write_answers(shop, "till", "door", matched("till", "door", 9))
     match_cameras(shop)
-    things = 0.6 * colours(np.random.default_rng(4), 9) + 0.03
+    rng = np.random.default_rng(3)  # as in the shop: first the camera, then the things
+    new_camera(rng)
+    things = 0.6 * colours(rng, 9) + 0.03
     for seed, camera in enumerate(("hall", "yard")):
         draw_pictures(shop, camera, see(new_camera(np.random.default_rng(seed)), things))
     return shop
