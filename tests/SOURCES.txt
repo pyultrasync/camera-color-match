@@ -1,0 +1,9 @@
+chart_colours.csv
+  The average colour of each patch of a flat 140-patch colour chart in the pictures of 11 compact photo cameras,
+  measured on the middle of the patch. Each camera took three photos: "same light" (tungsten lamp, wb1i1e3 in the data),
+  "daylight, one stop darker" (daylight lamp, wb1i2e2) and "one stop brighter" (tungsten lamp, wb1i1e4).
+  The pictures themselves are not included.
+  From the registered colour checker images of the Middlebury Color Datasets, https://vision.middlebury.edu/color/data/
+  The page says: "We grant permission to use and publish all images on this website. If you do, we request that you
+  cite the following paper: A. Chakrabarti, D. Scharstein, and T. Zickler. An empirical camera model for Internet color
+  vision. In British Machine Vision Conference (BMVC 2009), London, UK, September 2009."

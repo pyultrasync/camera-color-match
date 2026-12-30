@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Camera color match</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --ink: #20242c; --soft: #5d6675; --line: #dcdfe5; --accent: #c4500c; --far: #ffd21f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.4 system-ui, sans-serif; color: var(--ink); background: #f5f6f8; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 12px 20px; background: #fff;
+    border-bottom: 1px solid var(--line); }
+  h1 { font-size: 18px; margin: 0; }
+  h2 { font-size: 15px; margin: 0 0 6px; }
+  p { margin: 0; overflow-wrap: anywhere; }
+  p:empty { display: none; }
+  .soft { color: var(--soft); font-size: 13px; }
+  .grow { flex: 1; min-width: 200px; }
+  button, select { font: inherit; padding: 6px 14px; border: 1px solid #b9bfca; border-radius: 6px; background: #fff;
+    color: inherit; cursor: pointer; }
+  button:hover:enabled { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.main, button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #message:not(:empty) { padding: 8px 20px; background: #fff4e5; border-bottom: 1px solid var(--line); }
+  main { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 20px; padding: 14px 20px 24px; }
+  main > div { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  #next { font-weight: 600; font-size: 17px; }
+  .two, .three { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .three { grid-template-columns: 1fr 1fr 1fr; }
+  .three > *, .two > * { min-width: 0; }
+  .side canvas { display: block; width: 100%; height: 300px; background: #20242c; border: 3px solid transparent; }
+  .side canvas.wanted { border-color: var(--accent); }
+  .side canvas.drawing { cursor: crosshair; touch-action: none; }
+  .answers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 12px; }
+  .answers button { width: 100%; }
+  .patch { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
+  .patch figure { margin: 0; display: flex; gap: 6px; align-items: center; font-size: 13px; }
+  .patch svg { width: 40px; height: 40px; flex: none; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; max-height: 96px; overflow: auto; padding: 3px; }
+  .chips button { padding: 1px 0; width: 34px; font-size: 13px; }
+  .chips .same { background: #d9ecdc; }
+  .chips .skipped { background: #e3e5ea; color: var(--soft); }
+  .chips .far { background: var(--far); }
+  .chips button[aria-current=true] { outline: 2px solid var(--ink); }
+  .strip { display: flex; gap: 6px; overflow-x: auto; padding: 4px; }
+  .strip button { padding: 2px; flex: none; }
+  .strip img { display: block; height: 64px; }
+  progress { width: 100%; accent-color: var(--accent); }
+  .preview canvas { display: block; width: 100%; height: 150px; background: #20242c; }
+  .curve svg { display: block; width: 100%; background: #fff; border: 1px solid var(--line); }
+  [hidden] { display: none !important; }
+  #warning:not(:empty) { padding: 8px 20px; background: var(--far); font-weight: 600; }
+  #setup { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 20px; padding: 14px 20px;
+    background: #fff; border-bottom: 1px solid var(--line); }
+  #setup > div, #frozen { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+  #tree ul { list-style: none; margin: 0; padding: 0 0 0 22px; }
+  #tree > ul { padding: 0; }
+  #tree li { position: relative; padding: 3px 0; }
+  #tree ul ul > li::before { content: ""; position: absolute; left: -12px; top: -3px; width: 12px; height: 22px;
+    border: solid #b9bfca; border-width: 0 0 2px 2px; }
+  #tree ul ul > li:not(:last-child)::after { content: ""; position: absolute; left: -12px; top: 0; bottom: 0;
+    border-left: 2px solid #b9bfca; }
+  .node { display: inline-block; padding: 4px 10px; border: 1px dashed #b9bfca; border-radius: 6px; background: #fff; }
+  .node.reference { border: 1px solid var(--accent); background: #fdebdf; }
+  .node.frozen { border-style: solid; background: #d9ecdc; }
+  .node[aria-current=true] { outline: 2px solid var(--ink); }
+  #following button { width: auto; padding: 3px 12px; }
+  @media (max-width: 760px) {
+    header, main, #setup, #message:not(:empty), #warning:not(:empty) { padding-left: 14px; padding-right: 14px; }
+    main, #setup { grid-template-columns: minmax(0, 1fr); }
+    .side canvas { height: 210px; }
+    .side.two { grid-template-columns: 1fr; }
+    .answers { grid-template-columns: 1fr 1fr; }
+    .preview canvas { height: 110px; }
+  }
+</style>
+<header>
+  <h1>Camera color match</h1>
+  <p class="soft grow">Make every camera show the colours of one reference camera.</p>
+  <button id="save" class="main">Save</button>
+</header>
+<p id="warning"></p>
+<p id="message" role="status"></p>
+<section id="setup">
+  <div>
+    <label>Reference of the site <select id="reference"></select></label>
+    <p class="soft">Its colours never change. Usually the entrance with the most traffic.</p>
+    <div id="tree"></div>
+    <p class="soft">Each camera is matched to its parent, and its colours are then frozen. Go on from there, for example
+      the way people walk through the shop. Each step adds a little error.</p>
+  </div>
+  <div>
+    <h2 id="title"></h2>
+    <label id="parent-row">Match it to <select id="parent"></select></label>
+    <p id="parent-note" class="soft"></p>
+    <div id="frozen">
+      <p id="frozen-note"></p>
+      <button id="again">Match again</button> <span id="below" class="soft"></span>
+      <div id="onward"><h2>Match the next camera to this one</h2><div id="following" class="chips"></div></div>
+    </div>
+    <p id="next"></p>
+  </div>
+</section>
+<main id="work">
+  <div>
+    <div class="side two">
+      <section><h2 id="name-0"></h2><canvas id="side-0" role="img" aria-label="Reference picture"></canvas></section>
+      <section><h2 id="name-1"></h2><canvas id="side-1" role="img" aria-label="Camera picture"></canvas></section>
+    </div>
+    <div id="answers" class="answers">
+      <div><button data-answer="same">Same</button><p class="soft">The same thing. Then mark a patch.</p></div>
+      <div><button data-answer="different">Different</button><p class="soft">Two things. Not used.</p></div>
+      <div><button data-answer="unsure">Unsure</button><p class="soft">Hard to tell. Not used.</p></div>
+      <div><button id="forward">Next pair</button><p class="soft">The next one without an answer.</p></div>
+    </div>
+    <div id="good-patch">
+      <h2>A good patch is the same surface in both pictures, evenly lit and not shiny</h2>
+      <div class="patch">
+        <figure><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" fill="#4a7a9c"/>
+          <rect x="9" y="9" width="22" height="22" fill="none" stroke="#fff" stroke-width="2"/></svg>
+          Good: one even surface</figure>
+        <figure><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" fill="#4a7a9c"/>
+          <path d="M20 0H40V40H12Z" fill="#1f3a4d"/>
+          <rect x="6" y="9" width="24" height="22" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="4 3"/></svg>
+          Avoid: half in shadow</figure>
+        <figure><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" fill="#4a7a9c"/>
+          <ellipse cx="21" cy="18" rx="8" ry="5" fill="#fff"/>
+          <rect x="7" y="7" width="26" height="26" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="4 3"/></svg>
+          Avoid: a shiny spot</figure>
+      </div>
+    </div>
+    <div>
+      <h2>All pairs</h2>
+      <p class="soft">Green has a patch, grey is not used, yellow was dropped as wrong. Press one to open it.</p>
+      <div id="chips" class="chips"></div>
+    </div>
+    <details id="picking"><summary>Pick a pair yourself: press one picture of each camera</summary>
+      <div id="strip-0" class="strip"></div><div id="strip-1" class="strip"></div></details>
+  </div>
+  <div>
+    <div><h2 id="count"></h2><progress id="progress" max="40" value="0" aria-labelledby="count"></progress>
+      <p id="more" class="soft"></p></div>
+    <p id="error"></p>
+    <p id="cut" class="soft" hidden>Colours the camera cut to white or black are not counted, so the real difference can be
+      larger.</p>
+    <p id="steps" class="soft"></p>
+    <p id="dropped"></p>
+    <div id="result" hidden>
+      <div class="preview three">
+        <figure style="margin:0"><canvas id="before" role="img" aria-label="Camera before"></canvas>
+          <figcaption class="soft" id="before-name"></figcaption></figure>
+        <figure style="margin:0"><canvas id="after" role="img" aria-label="Camera after"></canvas>
+          <figcaption class="soft" id="after-name"></figcaption></figure>
+        <figure style="margin:0"><canvas id="wanted" role="img" aria-label="Reference"></canvas>
+          <figcaption class="soft" id="wanted-name"></figcaption></figure>
+      </div>
+      <h2 style="margin-top:14px">How each colour is changed</h2>
+      <p class="soft" id="axes"></p>
+      <div class="three curve" id="curves"></div>
+    </div>
+  </div>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+const ENOUGH = 40;  // patches; more changed the error little in the tests behind this tool
+const SMALLEST = 3;  // picture pixels on each side of a patch
+const INKS = {blue: "#2458c5", green: "#23803a", red: "#c22f2f"};
+
+let state, pairs = [], at = -1, report = {};
+let parent = null, camera = null;  // the camera being matched, and the one it is matched to
+let unlocked = false;  // "Match again" was pressed for the frozen camera on screen
+let current = null;  // the two cameras the pairs on screen belong to; nothing can be answered before they are read
+let marks = [null, null];  // the patch on each side of the pair on screen; it is kept once both are there
+let shown = [null, null];  // the two pictures on screen
+let drag = null;
+let picked = [null, null];
+
+function say(text) { byId("message").textContent = text; }
+
+async function call(path, given) {
+  const options = given ? {method: "POST", body: JSON.stringify(given)} : {};
+  const answer = await fetch(path, options).catch(() => {
+    throw Error("The tool is not running any more. Start it again in the terminal, then use the new page.");
+  });
+  if (!answer.ok) throw Error(await answer.text());
+  return answer;
+}
+
+const address = name => "/picture/" + name.split("/").map(encodeURIComponent).join("/");
+
+async function readPicture(name) {
+  const blob = await (await call(address(name))).blob();
+  return createImageBitmap(blob).catch(() => { throw Error(`${name} is not a readable picture`); });
+}
+
+let saved = Promise.resolve();  // writes go to the file one after the other, in the order they were made
+
+function inTurn(action) {
+  saved = saved.then(action).catch(problem => say(problem.message));
+  return saved;
+}
+
+const given = () => ({parent: current[0], camera: current[1],
+  answers: structuredClone(pairs.filter(pair => pair.answer))});
+
+const isLocked = () => Boolean(camera) && state.cameras[camera].frozen && !unlocked;
+const parentOf = name => state.cameras[name]?.parent ?? null;
+const wayUp = name => name === null ? [] : [name, ...wayUp(parentOf(name))];
+const stepsOf = name => wayUp(name).length - 1;
+const childrenOf = name => Object.keys(state.cameras).filter(one => parentOf(one) === name);
+const isBelow = (name, top) => name !== top && wayUp(name).includes(top);
+
+function openCamera(name, wanted = null) {
+  camera = name;
+  parent = parentOf(name) ?? wanted;
+  unlocked = false;
+  return openPairs();
+}
+
+function openPairs() {
+  current = null;
+  pairs = [];
+  report = {};
+  picked = [null, null];
+  say("");
+  go(-1);
+  if (!parent) return;
+  const names = [parent, camera];
+  return inTurn(async () => {
+    const opened = await (await call("/open", {parent: names[0], camera: names[1], again: unlocked})).json();
+    if (names[0] !== parent || names[1] !== camera) return;  // another camera was chosen meanwhile
+    ({pairs, report} = opened);
+    current = names;
+    listPictures();
+    byId("picking").open = !pairs.length;
+    go(nextOpen());
+  });
+}
+
+function changed() {
+  say("");
+  const now = given(), names = current;
+  inTurn(async () => {
+    const answer = await (await call("/answers", now)).json();
+    state = answer.state;
+    if (current === names) report = answer.report;
+    show();
+  });
+  show();
+}
+
+const nextOpen = () => {
+  const open = pairs.map((pair, i) => pair.answer ? -1 : i).filter(i => i >= 0);
+  return open.find(i => i > at) ?? open[0] ?? pairs.length - 1;
+};
+
+async function go(i) {
+  at = i;
+  const pair = pairs[at];
+  marks = pair?.rectangles.length ? structuredClone(pair.rectangles) : [null, null];
+  shown = [null, null];
+  drag = null;
+  show();
+  if (!pair) return;
+  try {
+    const found = await Promise.all(pair.pictures.map(readPicture));
+    if (pairs[at] === pair) shown = found;
+  } catch (problem) { say(problem.message); }
+  show();
+}
+
+function answerPair(answer) {
+  const pair = pairs[at];
+  if (!pair) return;
+  pair.answer = answer;
+  if (answer !== "same") {
+    pair.rectangles = [];
+    if (pairs.some(other => !other.answer)) go(nextOpen());
+    else marks = [null, null];
+  }
+  changed();
+}
+
+const isFar = pair => (report.dropped || []).some(names => names.join() === pair.pictures.join());
+
+function nextStep() {
+  const pair = pairs[at];
+  if (!byId("reference").value) return "First choose the reference of the site.";
+  if (!camera) return "Press a camera in the drawing to match it.";
+  if (!parent) return `Choose the camera that ${camera} is matched to.`;
+  if (!current) return "";
+  if (isLocked()) return "";
+  if (!pair) return "Pick a picture of each camera that show the same thing.";
+  const place = `Pair ${at + 1} of ${pairs.length}. `;
+  if (!pair.answer) return place + "Do both pictures show the same thing?";
+  if (pair.answer !== "same") return place + `Answered ${pair.answer}: not used.`;
+  if (!marks[0] && !marks[1]) return place + "Drag a rectangle over the same surface in both pictures.";
+  if (!marks[0]) return place + `Now the same surface in the ${parent} picture.`;
+  if (!marks[1]) return place + `Now the same surface in the ${camera} picture.`;
+  return place + "Patch kept. Drag again to change it, or " +
+    (pairs.some(one => !one.answer) ? "go to the next pair." : "press Save.");
+}
+
+function moreText(count) {
+  if (count >= ENOUGH) return "That is enough. More patches change little.";
+  const more = `About ${ENOUGH - count} more are worth adding, from dark to bright.`;
+  if (!report.sampled_range) return more;
+  const missing = [];
+  if (report.sampled_range.some(([low]) => low > 60)) missing.push("something dark");
+  if (report.sampled_range.some(([, high]) => high < 190)) missing.push("something bright");
+  return more + (missing.length ? ` Most useful next: ${missing.join(" and ")}.` : "");
+}
+
+function show() {
+  if (!state) return;
+  showSetup();
+  byId("work").hidden = !parent;
+  if (!parent) return;
+  const pair = pairs[at], locked = isLocked();
+  // A frozen camera shows what its saved file was made from, not answers changed since.
+  const count = locked ? report.patches_used?.length ?? 0 : pairs.filter(one => one.rectangles.length).length;
+  for (const i of [0, 1]) {
+    byId(`name-${i}`).textContent = pair ? pair.pictures[i] : [parent, camera][i];
+    const canvas = byId(`side-${i}`), drawing = pair?.answer === "same" && !locked;
+    canvas.classList.toggle("drawing", drawing);
+    canvas.classList.toggle("wanted", drawing && !marks[i]);
+    drawSide(i);
+  }
+  for (const button of document.querySelectorAll("[data-answer]")) {
+    button.disabled = !pair;
+    button.setAttribute("aria-pressed", pair?.answer === button.dataset.answer);
+  }
+  byId("forward").disabled = !pairs.some((one, i) => !one.answer && i !== at);
+  byId("forward").classList.toggle("main", Boolean(pair?.answer) && (pair.answer !== "same" || pair.rectangles.length > 0));
+  byId("answers").hidden = byId("good-patch").hidden = byId("picking").hidden = locked;
+  showChips();
+
+  byId("count").textContent = `${count} ${count === 1 ? "patch" : "patches"}`;
+  byId("progress").value = count;
+  byId("more").textContent = locked ? "" : moreText(count);
+  byId("cut").hidden = !report.cut || report.left_out_error === null;
+  const steps = stepsOf(parent) + 1;
+  byId("steps").textContent = steps > 1 ? `This covers only the step from ${camera} to ${parent}. ` +
+    `${camera} is ${steps} steps from the reference, and the saved file leads all the way there.` : "";
+  byId("error").textContent = report.tables
+    ? report.left_out_error === null
+      ? "The error shows from the second patch."
+      : `Left-out error: ${report.left_out_error} of 255 levels. That is how far a patch typically lands from ` +
+        `the ${parent} colour when it is left out of the fit.`
+    : count ? report.problem || "" : "Mark a patch to see the camera corrected.";
+  const far = pairs.flatMap((one, i) => isFar(one) ? [i + 1] : []);
+  byId("dropped").textContent = far.length
+    ? `Dropped as wrong, in yellow: pair ${far.join(", ")}. Check that both patches are on the same surface.` : "";
+  byId("result").hidden = !report.tables || !shown[0];
+  if (!byId("result").hidden) showResult();
+}
+
+function showChips() {
+  byId("chips").replaceChildren(...pairs.map((pair, i) => {
+    const chip = document.createElement("button");
+    const kind = isFar(pair) ? "far" : pair.rectangles.length ? "same" : ["different", "unsure"].includes(pair.answer)
+      ? "skipped" : "";
+    const words = {far: "dropped as wrong", same: "has a patch", skipped: pair.answer}[kind] || "to do";
+    chip.textContent = i + 1;
+    chip.className = kind;
+    chip.setAttribute("aria-label", `Pair ${i + 1}, ${words}`);
+    chip.setAttribute("aria-current", i === at);
+    chip.onclick = () => go(i);
+    return chip;
+  }));
+}
+
+// Fit a picture into a canvas and return how it is placed: screen = picture * scale + left or top.
+function place(canvas, picture) {
+  const {clientWidth, clientHeight} = canvas, sharp = window.devicePixelRatio;
+  canvas.width = clientWidth * sharp;  // setting the size also clears it
+  canvas.height = clientHeight * sharp;
+  const pen = canvas.getContext("2d", {willReadFrequently: true});
+  if (!picture) return {pen};
+  const scale = Math.min(clientWidth / picture.width, clientHeight / picture.height);
+  const left = (clientWidth - picture.width * scale) / 2, top = (clientHeight - picture.height * scale) / 2;
+  pen.scale(sharp, sharp);
+  pen.drawImage(picture, left, top, picture.width * scale, picture.height * scale);
+  return {pen, scale, left, top};
+}
+
+const places = [{}, {}];
+
+function drawSide(i) {
+  const {pen, scale, left, top} = places[i] = place(byId(`side-${i}`), shown[i]);
+  const mark = drag?.side === i ? patchOf(drag) : marks[i];
+  if (!shown[i] || !mark) return;
+  for (const [colour, width] of [["#fff", 5], [isFar(pairs[at]) ? "#ffd21f" : "#c4500c", 2.5]]) {
+    pen.strokeStyle = colour;
+    pen.lineWidth = width;
+    pen.strokeRect(left + mark[0] * scale, top + mark[1] * scale, (mark[2] - mark[0]) * scale,
+      (mark[3] - mark[1]) * scale);
+  }
+}
+
+// The dragged rectangle in whole picture pixels, as left, top, right, bottom.
+function patchOf({side, start, end}) {
+  const {scale, left, top} = places[side], {width, height} = shown[side];
+  const along = (a, b, offset, size) => [Math.floor((Math.min(a, b) - offset) / scale),
+    Math.ceil((Math.max(a, b) - offset) / scale)].map(n => Math.min(size, Math.max(0, n)));
+  const [x0, x1] = along(start[0], end[0], left, width), [y0, y1] = along(start[1], end[1], top, height);
+  return [x0, y0, x1, y1];
+}
+
+function listen(i) {
+  const canvas = byId(`side-${i}`);
+  const pointer = event => {  // from the inside of the border
+    const box = canvas.getBoundingClientRect();
+    return [event.clientX - box.left - canvas.clientLeft, event.clientY - box.top - canvas.clientTop];
+  };
+  canvas.onpointerdown = event => {
+    if (event.button || !shown[i] || drag || isLocked()) return;
+    if (pairs[at].answer !== "same") return say("Press Same first, if both pictures show the same thing.");
+    canvas.setPointerCapture(event.pointerId);
+    drag = {side: i, start: pointer(event), end: pointer(event)};
+  };
+  canvas.onpointermove = event => {
+    if (drag?.side !== i) return;
+    drag.end = pointer(event);
+    drawSide(i);
+  };
+  canvas.onpointerup = () => {
+    if (drag?.side !== i) return;
+    const patch = patchOf(drag);
+    drag = null;
+    if (patch[2] - patch[0] < SMALLEST || patch[3] - patch[1] < SMALLEST) {
+      say("Drag a larger rectangle.");
+      return show();
+    }
+    marks[i] = patch;
+    say("");
+    if (!marks[0] || !marks[1]) return show();
+    pairs[at].rectangles = structuredClone(marks);
+    changed();
+  };
+  canvas.onpointercancel = () => {
+    drag = null;
+    drawSide(i);
+  };
+}
+
+// Draw a picture with every colour looked up in the tables.
+function drawCorrected(id, picture, tables) {
+  const {pen, scale, left, top} = place(byId(id), picture), sharp = window.devicePixelRatio;
+  if (!tables || !scale) return;  // no scale: a closing page has no width
+  const area = [left, top, picture.width * scale, picture.height * scale].map(n => Math.round(n * sharp));
+  const pixels = pen.getImageData(...area), [blue, green, red] = tables;
+  for (let i = 0; i < pixels.data.length; i += 4) {
+    pixels.data[i] = red[pixels.data[i]];
+    pixels.data[i + 1] = green[pixels.data[i + 1]];
+    pixels.data[i + 2] = blue[pixels.data[i + 2]];
+  }
+  pen.putImageData(pixels, area[0], area[1]);
+}
+
+function showResult() {
+  place(byId("before"), shown[1]);
+  drawCorrected("after", shown[1], report.tables);
+  drawCorrected("wanted", shown[0], report.parent_tables);
+  byId("before-name").textContent = `${camera} before`;
+  byId("after-name").textContent = `${camera} after`;
+  byId("wanted-name").textContent = report.parent_tables ? `${parent}, corrected` : `${parent}, the reference`;
+  byId("axes").textContent = `Across: the level in ${camera}. Up: the level it gets. Dots are your patches. ` +
+    "Outside the shaded range there are no patches, so the curve is a guess.";
+  byId("curves").replaceChildren(...report.channels.map(drawCurve));
+}
+
+function drawCurve(channel, i) {
+  const [low, high] = report.sampled_range[i], holder = document.createElement("div");
+  const dropped = report.patches_used.map(isFar);
+  const dots = report.seen.map((colour, n) => `<circle cx="${colour[i]}" cy="${255 - report.wanted[n][i]}" r="5"
+    fill="${dropped[n] ? "#ffd21f" : INKS[channel]}" stroke="${dropped[n] ? "#20242c" : "#fff"}"/>`);
+  const line = report.tables[i].map((level, from) => `${from},${255 - level}`).join(" ");
+  holder.innerHTML = `<svg viewBox="-4 -4 263 263" role="img" aria-label="${channel} curve">
+    <rect x="${low}" y="0" width="${high - low}" height="255" fill="#e9ecf1"/>
+    <path d="M0 255L255 0" stroke="#b9bfca" stroke-width="1.5" stroke-dasharray="6 5"/>
+    <polyline points="${line}" fill="none" stroke="${INKS[channel]}" stroke-width="3"/>${dots.join("")}</svg>
+    <p class="soft"><b>${channel}</b>: ${report.methods[i]}, patches from ${low} to ${high}</p>`;
+  return holder;
+}
+
+function listPictures() {
+  current.forEach((camera, i) => {
+    byId(`strip-${i}`).replaceChildren(...state.cameras[camera].pictures.map(name => {
+      const button = document.createElement("button"), image = document.createElement("img");
+      image.loading = "lazy";
+      image.src = address(name);
+      image.alt = name;
+      button.append(image);
+      button.onclick = () => pick(i, name);
+      return button;
+    }));
+  });
+}
+
+function pick(i, name) {
+  picked[i] = name;
+  if (picked[0] && picked[1]) {
+    let known = pairs.findIndex(pair => pair.pictures.join() === picked.join());
+    if (known < 0) known = pairs.push({pictures: picked, answer: null, rectangles: []}) - 1;
+    picked = [null, null];
+    go(known);
+  }
+  for (const side of [0, 1]) {
+    for (const button of byId(`strip-${side}`).children) {
+      button.setAttribute("aria-pressed", button.firstChild.alt === picked[side]);
+    }
+  }
+}
+
+function fill(select, names, value, disabled) {
+  select.replaceChildren(new Option("Choose", ""), ...names.map(name => new Option(name)));
+  select.value = value ?? "";
+  select.disabled = disabled;
+}
+
+// The upper part: the reference, the drawing of the tree, and what can be done with the camera on screen.
+function showSetup() {
+  const names = Object.keys(state.cameras), select = byId("reference");
+  const tops = [...new Set(names.filter(parentOf).map(name => wayUp(name).at(-1)))];
+  const reference = tops.length && !tops.includes(select.value) ? tops[0] : select.value;
+  fill(select, tops.length ? tops : names, reference, tops.length === 1);
+  const apart = names.filter(name => !parentOf(name) && name !== reference);
+  byId("tree").replaceChildren(branch(reference ? [reference, ...apart] : apart, reference));
+  byId("warning").textContent = state.two_references;
+  byId("next").textContent = nextStep();
+
+  byId("title").textContent = camera ?? "";
+  byId("title").hidden = byId("parent-row").hidden = !camera;
+  byId("save").hidden = !camera || isLocked();
+  byId("save").disabled = !current || !report.tables;
+  byId("frozen").hidden = !camera || !state.cameras[camera].frozen;
+  byId("parent-note").textContent = "";
+  if (!camera) return;
+  const parents = names.filter(name => name === reference ||
+    (state.cameras[name].frozen && isBelow(name, reference) && !wayUp(name).includes(camera)));
+  const fixed = parentOf(camera);
+  fill(byId("parent"), fixed ? [fixed] : parents, parent, Boolean(fixed));
+  if (fixed && !state.cameras[camera].frozen) {
+    byId("parent-note").textContent = `To choose another one, delete ${fixed}_${camera}_pairs.csv and reload the page.`;
+  }
+  const below = names.filter(name => isBelow(name, camera) && state.cameras[name].frozen).join(", ");
+  const old = state.cameras[camera].changed ? " There are answers that are not saved into it. Match again to use them." : "";
+  byId("frozen-note").textContent = `${camera} is matched and frozen.${old}`;
+  byId("again").disabled = unlocked;
+  byId("below").textContent = below ? `This also changes: ${below}.` : "No other camera changes.";
+  const left = names.filter(name => !parentOf(name) && name !== reference && !isBelow(camera, name));
+  byId("onward").hidden = unlocked || !left.length;
+  byId("following").replaceChildren(...left.map(name => {
+    const button = document.createElement("button");
+    button.textContent = name;
+    button.onclick = () => openCamera(name, camera);
+    return button;
+  }));
+}
+
+function branch(names, reference) {
+  const list = document.createElement("ul");
+  list.append(...names.map(name => {
+    const item = document.createElement("li"), node = document.createElement(name === reference ? "span" : "button");
+    const {frozen} = state.cameras[name] ?? {}, steps = stepsOf(name), below = childrenOf(name);
+    const words = name === reference ? "reference" : frozen ? "matched and frozen" :
+      below.length && !steps ? "another reference" : "not matched yet";
+    node.textContent = `${name}: ${words}${steps ? `, ${steps} ${steps === 1 ? "step" : "steps"}` : ""}`;
+    node.className = `node ${name === reference ? "reference" : frozen ? "frozen" : ""}`;
+    if (name !== reference) {
+      node.disabled = !reference;
+      node.setAttribute("aria-current", name === camera);
+      node.onclick = () => openCamera(name);
+    }
+    item.append(node);
+    if (below.length) item.append(branch(below, reference));
+    return item;
+  }));
+  return list;
+}
+
+for (const button of document.querySelectorAll("[data-answer]")) {
+  button.onclick = () => answerPair(button.dataset.answer);
+}
+byId("forward").onclick = () => go(nextOpen());
+byId("save").onclick = () => {
+  const now = given();
+  inTurn(async () => {
+    const answer = await (await call("/save", now)).json();
+    state = answer.state;
+    if (camera === now.camera) {
+      report = answer.report;
+      unlocked = false;
+    }
+    show();
+    const others = answer.matched.filter(name => name !== now.camera).join(", ");
+    say(`Saved ${now.camera}_colour.json. ${now.camera} is matched and frozen.` + (others ? ` Also matched again: ${others}.` : ""));
+    scrollTo(0, 0);
+  });
+};
+byId("again").onclick = () => {
+  unlocked = true;
+  openPairs();
+};
+byId("reference").onchange = () => {
+  camera = parent = null;
+  show();
+};
+byId("parent").onchange = () => {
+  parent = byId("parent").value || null;
+  openPairs();
+};
+new ResizeObserver(show).observe(document.body);
+listen(0);
+listen(1);
+
+async function start() {
+  state = await (await call("/state")).json();
+  show();
+}
+start().catch(problem => say(problem.message));
+</script>
+</html>
