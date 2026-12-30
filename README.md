@@ -4,7 +4,7 @@ Two fixed cameras show the same jacket in different colours. This tool gives eve
 one reference camera. You confirm which pictures show the same thing and mark the same surface in both. The result is
 one small file per camera, for pictures and live video.
 
-It is for anyone who compares or searches pictures from several fixed cameras.
+It is for anyone who compares pictures from several fixed cameras.
 
 ![The page with the tree of cameras, one pair with its patches, and the corrected picture](docs/screen.png)
 
