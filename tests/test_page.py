@@ -38,6 +38,7 @@ def opened(shop, width=1280, camera="door", parent="till"):
                 viewport={"width": width, "height": 800}
             )
             page.goto(f"http://127.0.0.1:{server.server_port}/")
+            page.locator("#reference option").first.wait_for(state="attached")
             if page.locator("#reference").is_enabled():
                 page.locator("#reference").select_option("till")
             node(page, camera).click()

@@ -100,8 +100,9 @@ already cut some colours to white, and no table brings them back. The error on t
 
 ## Limits
 
-- Not tested on fixed cameras, or on patches marked by hand on clothes.
-- It is not tested whether matched colours make recognition across cameras better.
+- Colour accuracy is not measured on fixed cameras or on clothes.
+- Do not use it before the person recognition model [we tested](docs/recognition.md): with patches placed by a rule, its
+  score fell from 32.0% to 16.6%.
 - Aim for 40 patches, from dark to bright. Outside that range the result is a guess.
 - Each channel is corrected alone, so colours that one camera mixes between channels stay partly different.
 - When the light or a camera setting changes, match again.
