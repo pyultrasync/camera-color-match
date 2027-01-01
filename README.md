@@ -97,7 +97,7 @@ show the same colour, in levels of 255. 40 patches are matched, 100 measured.
 | Same lamp, one stop brighter | 42.1 | 12.2 |
 
 With the same lamp and exposure, two and three steps give about 8.3 and 8.7. The brighter camera has
-cut some colours to white; no table brings them back.
+cut some colours to white; no table brings them back, and the page's error leaves them out.
 
 ## When the patches agree poorly
 
