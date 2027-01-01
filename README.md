@@ -1,8 +1,11 @@
 # Camera color match
 
-Two fixed cameras show the same jacket in different colours. This tool gives every camera of a site the colours of
-one reference camera. You confirm which pictures show the same thing and mark the same surface in both. The result is
-one small file per camera, for pictures and live video.
+Two fixed cameras show the same jacket in different colours. This tool gives every camera the colours of one reference
+camera. You confirm which pictures show the same thing and mark the same surface in both. The result is one small file
+per camera, for pictures and live video.
+
+On a flat colour chart, with the same lamp and exposure, 40 patches cut the difference between two cameras from 16.2 to
+7.7 levels of 255. [The test](#how-accurate-it-is) used compact photo cameras, not fixed ones, and no clothes.
 
 It is for anyone who compares pictures from several fixed cameras.
 
@@ -21,7 +24,7 @@ Press **till** and finish it:
 
 1. Pair 4 is yellow: it does not fit the other pairs. Press **4**, then **Different**.
 2. Four pairs have no answer yet. Press **Same**, **Different** or **Unsure**. On a same pair, drag a rectangle over the
-   jacket in both pictures.
+   jacket in both pictures. With your own pictures, aim for 40 patches, from dark to bright.
 3. Watch the picture, the curves and the error change after every patch.
 4. Press **Save**. The till now has the colours of the entrance.
 
@@ -67,7 +70,7 @@ Saving writes `shop/till_colour.json`. It needs only OpenCV:
 ## The cameras are a tree
 
 Choose one camera as the reference, usually the entrance. Every other camera is matched to a parent: the reference, or a
-camera that is already matched. The order is yours:
+camera that is already matched. For example:
 
     entrance (reference)
     └── hall
@@ -94,7 +97,7 @@ show the same colour, in levels of 255. 40 patches are matched, 100 measured.
 | Same lamp, one stop brighter | 42.1 | 12.2 |
 
 With the same lamp and exposure, two and three steps give about 8.3 and 8.7. The brighter camera has
-cut some colours to white; no table brings them back, and the page's error leaves them out.
+cut some colours to white; no table brings them back.
 
 ## When the patches agree poorly
 
@@ -102,14 +105,15 @@ The page and `colour fit` show how well the patches agree; 1 is perfect. From 0.
 that it only evens out brightness and contrast. Under 0.60, or 0.70 with fewer than 20 patches (dropped
 and cut-off ones not counted), the camera keeps its own colours. Both give a warning.
 
-## Limits
+## Where it can improve
 
-- Colour accuracy is not measured on fixed cameras or on clothes.
-- It did not help the person recognition model [we tested](docs/recognition.md). With patches placed by a rule it leaves
-  most of these cameras uncorrected, so it does no harm.
-- Aim for 40 patches, from dark to bright.
-- Each channel is corrected alone, so colours mixed between channels stay partly different.
-- When the light or a camera setting changes, match again.
+Can you help? [Open an issue](https://github.com/pyultrasync/camera-color-match/issues).
+
+- **Fixed cameras and clothes.** Colour accuracy is not measured there. Pictures of one colour chart would help.
+- **Recognising people.** It did not help [the model we tested](docs/recognition.md), with patches placed by a rule.
+  Patches chosen by a person are untested.
+- **Mixed colours.** Each channel is corrected alone, so colours mixed between channels stay partly different.
+- **Changing light.** When the light or a camera setting changes, match again.
 
 ## Development
 
